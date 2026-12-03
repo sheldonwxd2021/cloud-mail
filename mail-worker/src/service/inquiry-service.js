@@ -1,5 +1,7 @@
 import reqUtils from '../utils/req-utils';
 import BizError from '../error/biz-error';
+import settingService from './setting-service';
+import { Resend } from 'resend';
 
 const ADMIN_EMAIL = 'info@aircoolerchina.com';
 const RATE_LIMIT_MAX = 5;
@@ -71,10 +73,16 @@ const inquiryService = {
 		return values;
 	},
 
-	// Send the inquiry to the directory operator through the same
-	// Cloudflare Email Sending binding the mail app itself uses.
+	// Send the inquiry to the directory operator through Resend, using
+	// the per-domain token already configured in settings (settings >
+	// resendTokens, keyed by domain). The Cloudflare send_email binding
+	// is intentionally not used: on the Workers Free plan it only sends
+	// to verified destination addresses, and info@ is not one. Resend
+	// delivers to info@, which then arrives via MX / Email Routing.
 	async send(c, values) {
-		if (!c.env.email) {
+		const { resendTokens } = await settingService.query(c);
+		const resendToken = resendTokens && resendTokens['aircoolerchina.com'];
+		if (!resendToken) {
 			throw new BizError('Email sending is not configured', 500);
 		}
 		const subject = 'New inquiry from aircoolerchina.com - ' + values.name +
@@ -99,15 +107,19 @@ const inquiryService = {
 				esc(values[key]).replace(/\n/g, '<br>') + '</td></tr>'
 			).join('');
 		const html = '<p>Industrial air cooler inquiry from aircoolerchina.com</p><table>' + rows + '</table>';
-		const sent = await c.env.email.send({
-			from: { email: ADMIN_EMAIL, name: 'AirCoolerChina' },
+		const resend = new Resend(resendToken);
+		const { data, error } = await resend.emails.send({
+			from: 'AirCoolerChina <' + ADMIN_EMAIL + '>',
 			to: [ADMIN_EMAIL],
-			replyTo: values.email,
+			reply_to: values.email,
 			subject,
 			text,
 			html
 		});
-		return { messageId: sent && sent.messageId ? sent.messageId : null };
+		if (error) {
+			throw new BizError(error.message || 'Failed to send inquiry', 502);
+		}
+		return { messageId: data && data.id ? data.id : null };
 	}
 };
 

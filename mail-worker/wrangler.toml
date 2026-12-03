@@ -20,9 +20,6 @@ binding = "r2"			# R2 binding name; do not change
 bucket_name = "cloud-mail"		# R2 bucket name
 
 [[send_email]]
-name = "email"			# Cloudflare Email Sending; used first if configured
-
-[[send_email]]
 name = "forward"		# Forward in-app mail to other verified addresses; not limited to one address
 
 [ai]
